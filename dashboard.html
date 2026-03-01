@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Weather Station — Firebase Live</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:      #060b14;
+    --surface: #0d1825;
+    --border:  #1a2e45;
+    --blue:    #38bdf8;
+    --green:   #34d399;
+    --amber:   #fbbf24;
+    --rain:    #818cf8;
+    --danger:  #f87171;
+    --text:    #e2eaf4;
+    --muted:   #4d6a85;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+  }
+
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0;
+    background:
+      radial-gradient(ellipse 80% 50% at 20% 20%, rgba(56,189,248,0.04) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 40% at 80% 70%, rgba(129,140,248,0.05) 0%, transparent 60%);
+    pointer-events: none;
+  }
+
+  .wrapper { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 28px 20px; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 32px; animation: fadeDown 0.6s ease both;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand-icon {
+    width: 44px; height: 44px;
+    background: linear-gradient(135deg, var(--blue), var(--rain));
+    border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; box-shadow: 0 0 20px rgba(56,189,248,0.25);
+  }
+  h1 { font-family: 'Syne', sans-serif; font-size: 1.5rem; font-weight: 800; }
+  h1 span { color: var(--blue); }
+  .subtitle { font-size: 0.62rem; color: var(--muted); letter-spacing: 0.06em; margin-top: 2px; }
+
+  .status-row { display: flex; align-items: center; gap: 10px; font-size: 0.68rem; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: background 0.4s, box-shadow 0.4s; }
+  .live-dot.online  { background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s infinite; }
+  .live-dot.offline { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+
+  .config-panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 20px 24px; margin-bottom: 24px;
+    animation: fadeUp 0.4s ease both;
+  }
+  .config-title { font-family: 'Syne', sans-serif; font-size: 0.8rem; font-weight: 700; color: var(--amber); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+  .config-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .config-input {
+    flex: 1; min-width: 280px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 14px; color: var(--text);
+    font-family: 'DM Mono', monospace; font-size: 0.78rem;
+    outline: none; transition: border-color 0.2s;
+  }
+  .config-input:focus { border-color: var(--blue); }
+  .btn-connect {
+    background: linear-gradient(135deg, var(--blue), var(--rain));
+    border: none; border-radius: 10px; padding: 10px 22px;
+    color: #fff; font-family: 'Syne', sans-serif; font-size: 0.82rem; font-weight: 700;
+    cursor: pointer; transition: opacity 0.2s, transform 0.1s;
+    white-space: nowrap;
+  }
+  .btn-connect:hover { opacity: 0.9; transform: translateY(-1px); }
+
+  .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; margin-bottom: 14px; }
+  .grid-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 14px; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 18px; padding: 22px; position: relative; overflow: hidden;
+    transition: transform 0.2s; animation: fadeUp 0.5s ease both;
+  }
+  .card:hover { transform: translateY(-2px); }
+  .card.blue  { border-color: rgba(56,189,248,0.18);  box-shadow: 0 0 30px rgba(56,189,248,0.07); }
+  .card.green { border-color: rgba(52,211,153,0.18);  box-shadow: 0 0 30px rgba(52,211,153,0.07); }
+  .card.amber { border-color: rgba(251,191,36,0.18);  box-shadow: 0 0 30px rgba(251,191,36,0.07); }
+  .card.rain  { border-color: rgba(129,140,248,0.18); box-shadow: 0 0 30px rgba(129,140,248,0.1); }
+
+  .card-label { font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; display: flex; align-items: center; gap: 7px; }
+  .ldot { width: 6px; height: 6px; border-radius: 50%; }
+
+  .big-val { font-family: 'Syne', sans-serif; font-size: 2.8rem; font-weight: 800; line-height: 1; letter-spacing: -0.03em; transition: color 0.4s; }
+  .big-unit { font-size: 0.95rem; font-weight: 300; color: var(--muted); margin-left: 3px; }
+  .card-sub { margin-top: 8px; font-size: 0.67rem; color: var(--muted); }
+  .spark { width: 100%; height: 38px; margin-top: 8px; display: block; }
+
+  .rain-status { font-family: 'Syne', sans-serif; font-size: 1.4rem; font-weight: 700; margin-bottom: 8px; transition: color 0.4s; }
+  .rain-badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.65rem; letter-spacing: 0.1em; text-transform: uppercase; transition: all 0.4s; }
+  .badge-none     { background: rgba(52,211,153,0.15);  color: var(--green); }
+  .badge-drizzle  { background: rgba(129,140,248,0.15); color: var(--rain); }
+  .badge-moderate { background: rgba(56,189,248,0.15);  color: var(--blue); }
+  .badge-heavy    { background: rgba(248,113,113,0.15); color: var(--danger); }
+
+  .bar-wrap { margin-top: 12px; }
+  .bar-bg { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--green), var(--rain), var(--danger)); transition: width 1s cubic-bezier(0.4,0,0.2,1); width: 0%; }
+  .bar-labels { display: flex; justify-content: space-between; font-size: 0.58rem; color: var(--muted); margin-top: 4px; }
+
+  .rain-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 18px; opacity: 0; transition: opacity 0.8s; }
+  .rain-overlay.active { opacity: 1; }
+
+  .chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .chart-title { font-family: 'Syne', sans-serif; font-size: 0.9rem; font-weight: 700; }
+  .legend { display: flex; gap: 14px; font-size: 0.62rem; color: var(--muted); }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .leg-dot { width: 7px; height: 7px; border-radius: 50%; }
+
+  .stat-row { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-k { font-size: 0.65rem; color: var(--muted); }
+  .stat-v { font-size: 0.85rem; font-family: 'Syne', sans-serif; font-weight: 700; }
+
+  .ts { text-align: center; font-size: 0.62rem; color: var(--muted); margin-top: 20px; letter-spacing: 0.07em; }
+
+  @keyframes fadeDown { from { opacity:0; transform:translateY(-14px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes fadeUp   { from { opacity:0; transform:translateY(18px);  } to { opacity:1; transform:translateY(0); } }
+  @keyframes pulse    { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.85)} }
+  @keyframes numFlip  { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+  .flipped { animation: numFlip 0.3s ease; }
+
+  .card:nth-child(1){animation-delay:.05s} .card:nth-child(2){animation-delay:.10s}
+  .card:nth-child(3){animation-delay:.15s} .card:nth-child(4){animation-delay:.20s}
+
+  @media(max-width:860px){ .grid-4{grid-template-columns:repeat(2,1fr)} .grid-2{grid-template-columns:1fr} }
+  @media(max-width:480px){ .grid-4{grid-template-columns:1fr} .big-val{font-size:2.2rem} }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+  <header>
+    <div class="brand">
+      <div class="brand-icon">🌦</div>
+      <div>
+        <h1>Weather<span>Station</span></h1>
+        <div class="subtitle">ESP32 · DHT22 · Rain Sensor · Firebase RT</div>
+      </div>
+    </div>
+    <div class="status-row">
+      <div class="live-dot" id="dot"></div>
+      <span id="status-txt">Not connected</span>
+    </div>
+  </header>
+
+  <!-- ── CONFIG PANEL ── -->
+  <div class="config-panel">
+    <div class="config-title">🔥 Firebase Config — Apna URL Daalo</div>
+    <div class="config-row">
+      <input class="config-input" id="fb-url" type="text"
+        placeholder="https://wether-system-default-rtdb.asia-southeast1.firebasedatabase.app"
+        value="https://wether-system-default-rtdb.asia-southeast1.firebasedatabase.app">
+      <button class="btn-connect" onclick="connectFirebase()">▶ Connect Live</button>
+    </div>
+  </div>
+
+  <!-- ── CARDS ── -->
+  <div class="grid-4">
+
+    <div class="card blue">
+      <div class="card-label"><span class="ldot" style="background:var(--blue)"></span>Temperature</div>
+      <div class="big-val" id="val-temp" style="color:var(--blue)">—<span class="big-unit">°C</span></div>
+      <canvas class="spark" id="sp-temp" height="38"></canvas>
+      <div class="card-sub" id="sub-temp">Waiting for data…</div>
+    </div>
+
+    <div class="card green">
+      <div class="card-label"><span class="ldot" style="background:var(--green)"></span>Humidity</div>
+      <div class="big-val" id="val-hum" style="color:var(--green)">—<span class="big-unit">%</span></div>
+      <canvas class="spark" id="sp-hum" height="38"></canvas>
+      <div class="card-sub" id="sub-hum">Waiting for data…</div>
+    </div>
+
+    <div class="card rain" style="position:relative">
+      <div class="rain-overlay" id="rain-overlay"></div>
+      <div style="position:relative;z-index:1">
+        <div class="card-label"><span class="ldot" style="background:var(--rain)"></span>Rain Status</div>
+        <div class="rain-status" id="rain-status" style="color:var(--green)">Clear</div>
+        <span class="rain-badge badge-none" id="rain-badge">None</span>
+      </div>
+    </div>
+
+    <div class="card amber">
+      <div class="card-label"><span class="ldot" style="background:var(--amber)"></span>Rain Intensity</div>
+      <div class="big-val" id="val-rain" style="color:var(--amber)">—<span class="big-unit">%</span></div>
+      <div class="bar-wrap">
+        <div class="bar-bg"><div class="bar-fill" id="bar-fill"></div></div>
+        <div class="bar-labels"><span>Dry</span><span>Drizzle</span><span>Heavy</span></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="grid-2">
+
+    <div class="card" style="animation-delay:.25s">
+      <div class="chart-head">
+        <div class="chart-title">Reading History</div>
+        <div class="legend">
+          <span><span class="leg-dot" style="background:var(--blue)"></span>Temp</span>
+          <span><span class="leg-dot" style="background:var(--green)"></span>Humidity</span>
+          <span><span class="leg-dot" style="background:var(--rain)"></span>Rain %</span>
+        </div>
+      </div>
+      <canvas id="hist-chart" height="175"></canvas>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="animation-delay:.3s">
+        <div class="card-label"><span class="ldot" style="background:var(--amber)"></span>Session Stats</div>
+        <div id="stats-body"><div style="color:var(--muted);font-size:.75rem;padding:8px 0">No data yet…</div></div>
+      </div>
+      <div class="card" style="animation-delay:.35s">
+        <div class="card-label"><span class="ldot" style="background:var(--muted)"></span>Device Info</div>
+        <div id="device-body"><div style="color:var(--muted);font-size:.75rem;padding:8px 0">Waiting…</div></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="ts" id="ts">Last updated: —</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+// ════════════════════════════════════════════════
+//  STATE — declared first, before any function uses them
+// ════════════════════════════════════════════════
+let firebaseRoot = "";
+let pollTimer    = null;
+let rainRunning  = false;
+
+// ════════════════════════════════════════════════
+//  CHART SETUP — runs after Chart.js is loaded
+// ════════════════════════════════════════════════
+let histChart, spTemp, spHum;
+
+function initCharts() {
+  histChart = new Chart(document.getElementById("hist-chart").getContext("2d"), {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [
+        { label:"Temp °C",    data:[], borderColor:"#38bdf8", backgroundColor:"rgba(56,189,248,0.06)",  tension:0.4, borderWidth:2, pointRadius:0, fill:true },
+        { label:"Humidity %", data:[], borderColor:"#34d399", backgroundColor:"rgba(52,211,153,0.04)",  tension:0.4, borderWidth:2, pointRadius:0, fill:true },
+        { label:"Rain %",     data:[], borderColor:"#818cf8", backgroundColor:"rgba(129,140,248,0.06)", tension:0.4, borderWidth:2, pointRadius:0, fill:true },
+      ]
+    },
+    options: {
+      responsive: true,
+      animation: { duration: 600 },
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "#0d1825",
+          borderColor: "#1a2e45",
+          borderWidth: 1,
+          titleColor: "#e2eaf4",
+          bodyColor: "#4d6a85",
+          padding: 12,
+          titleFont: { family: "'Syne',sans-serif", size: 11 },
+          bodyFont: { family: "'DM Mono',monospace", size: 11 },
+        },
+      },
+      scales: {
+        x: { ticks: { color: "#4d6a85", font:{size:9}, maxTicksLimit:8 }, grid:{ color:"rgba(26,46,69,0.6)" } },
+        y: { ticks: { color: "#4d6a85", font:{size:9} }, grid:{ color:"rgba(26,46,69,0.6)" }, min:0, max:100 },
+      },
+    }
+  });
+
+  spTemp = new Chart(document.getElementById("sp-temp").getContext("2d"), {
+    type:"line",
+    data:{ labels:[], datasets:[{ data:[], borderColor:"#38bdf8", borderWidth:1.5, pointRadius:0, tension:0.4, fill:false }] },
+    options:{ responsive:true, animation:false, plugins:{ legend:{display:false}, tooltip:{enabled:false} }, scales:{ x:{display:false}, y:{display:false} } }
+  });
+
+  spHum = new Chart(document.getElementById("sp-hum").getContext("2d"), {
+    type:"line",
+    data:{ labels:[], datasets:[{ data:[], borderColor:"#34d399", borderWidth:1.5, pointRadius:0, tension:0.4, fill:false }] },
+    options:{ responsive:true, animation:false, plugins:{ legend:{display:false}, tooltip:{enabled:false} }, scales:{ x:{display:false}, y:{display:false} } }
+  });
+}
+
+// ════════════════════════════════════════════════
+//  HELPERS
+// ════════════════════════════════════════════════
+function setStatus(cls, msg) {
+  document.getElementById("dot").className = "live-dot " + cls;
+  document.getElementById("status-txt").textContent = msg;
+}
+
+function flipVal(el, txt) {
+  el.classList.remove("flipped");
+  void el.offsetWidth;
+  el.classList.add("flipped");
+  el.childNodes[0].textContent = txt;
+}
+
+function badgeClass(label) {
+  return { none:"badge-none", drizzle:"badge-drizzle", moderate:"badge-moderate", heavy:"badge-heavy" }[(label||"none").toLowerCase()] || "badge-none";
+}
+
+function startRain(active) {
+  const ov = document.getElementById("rain-overlay");
+  ov.className = "rain-overlay" + (active ? " active" : "");
+  if (!active) { ov.innerHTML=""; rainRunning=false; return; }
+  if (rainRunning) return;
+  rainRunning = true;
+  const c = document.createElement("canvas");
+  c.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+  c.width = ov.offsetWidth||200; c.height = ov.offsetHeight||160;
+  ov.appendChild(c);
+  const ctx = c.getContext("2d");
+  const drops = Array.from({length:28}, ()=>({ x:Math.random()*c.width, y:Math.random()*c.height, speed:1.5+Math.random()*2.5, len:6+Math.random()*10, op:0.12+Math.random()*0.22 }));
+  (function frame(){
+    if(!ov.classList.contains("active")){rainRunning=false;return;}
+    ctx.clearRect(0,0,c.width,c.height);
+    drops.forEach(d=>{
+      ctx.strokeStyle=`rgba(129,140,248,${d.op})`; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(d.x,d.y); ctx.lineTo(d.x-1,d.y+d.len); ctx.stroke();
+      d.y+=d.speed; if(d.y>c.height){d.y=-d.len;d.x=Math.random()*c.width;}
+    });
+    requestAnimationFrame(frame);
+  })();
+}
+
+// ════════════════════════════════════════════════
+//  APPLY DATA
+// ════════════════════════════════════════════════
+function applyLatest(d) {
+  flipVal(document.getElementById("val-temp"), (+d.temperature).toFixed(1));
+  document.getElementById("sub-temp").textContent =
+    d.temperature > 35 ? "🔥 Hot" : d.temperature < 20 ? "❄️ Cool" : "🌤 Comfortable";
+
+  flipVal(document.getElementById("val-hum"), (+d.humidity).toFixed(1));
+  document.getElementById("sub-hum").textContent =
+    d.humidity > 75 ? "💧 High" : d.humidity < 35 ? "🏜 Low" : "✅ Normal";
+
+  const isRain = d.rain_detected == true || d.rain_detected == 1;
+  const rs = document.getElementById("rain-status");
+  rs.textContent = isRain ? "Raining" : "Clear";
+  rs.style.color = isRain ? "var(--rain)" : "var(--green)";
+  const badge = document.getElementById("rain-badge");
+  badge.textContent = d.rain_label || "None";
+  badge.className = "rain-badge " + badgeClass(d.rain_label);
+  startRain(isRain);
+
+  const pct = parseFloat(d.rain_intensity)||0;
+  flipVal(document.getElementById("val-rain"), pct.toFixed(0));
+  document.getElementById("bar-fill").style.width = pct + "%";
+
+  document.getElementById("device-body").innerHTML = `
+    <div class="stat-row"><span class="stat-k">Device</span><span class="stat-v">${d.device_id||"—"}</span></div>
+    <div class="stat-row"><span class="stat-k">Timestamp</span><span class="stat-v">${d.timestamp||"—"}</span></div>
+    <div class="stat-row"><span class="stat-k">ADC Raw</span><span class="stat-v">${d.rain_adc_raw??0}</span></div>
+    <div class="stat-row"><span class="stat-k">Rain ADC</span><span class="stat-v" style="color:var(--rain)">${d.rain_label||"—"}</span></div>
+  `;
+
+  document.getElementById("ts").textContent = "Last updated: " + new Date().toLocaleTimeString();
+}
+
+function applyHistory(rows) {
+  const r = rows.slice(-40);
+  histChart.data.labels = r.map((_,i) => "#"+(i+1));
+  histChart.data.datasets[0].data = r.map(x => x.temperature);
+  histChart.data.datasets[1].data = r.map(x => x.humidity);
+  histChart.data.datasets[2].data = r.map(x => x.rain_intensity);
+  histChart.update("none");
+
+  const sl = r.slice(-20);
+  spTemp.data.labels = sl.map((_,i)=>i); spTemp.data.datasets[0].data = sl.map(x=>x.temperature); spTemp.update("none");
+  spHum.data.labels  = sl.map((_,i)=>i); spHum.data.datasets[0].data  = sl.map(x=>x.humidity);    spHum.update("none");
+
+  if(r.length > 0){
+    const T = r.map(x=>x.temperature), H = r.map(x=>x.humidity);
+    const avg = a=>(a.reduce((s,v)=>s+v,0)/a.length).toFixed(1);
+    const mn  = a=>Math.min(...a).toFixed(1);
+    const mx  = a=>Math.max(...a).toFixed(1);
+    const rain = r.filter(x=>x.rain_detected).length;
+    document.getElementById("stats-body").innerHTML = `
+      <div class="stat-row"><span class="stat-k">Avg Temp</span><span class="stat-v" style="color:var(--blue)">${avg(T)}°C</span></div>
+      <div class="stat-row"><span class="stat-k">Range</span><span class="stat-v">${mn(T)} – ${mx(T)}°C</span></div>
+      <div class="stat-row"><span class="stat-k">Avg Humidity</span><span class="stat-v" style="color:var(--green)">${avg(H)}%</span></div>
+      <div class="stat-row"><span class="stat-k">Rain Events</span><span class="stat-v" style="color:var(--rain)">${rain} / ${r.length}</span></div>
+      <div class="stat-row"><span class="stat-k">Total Readings</span><span class="stat-v">${r.length}</span></div>
+    `;
+  }
+}
+
+// ════════════════════════════════════════════════
+//  FIREBASE FETCH  ← ALL BUGS FIXED
+// ════════════════════════════════════════════════
+async function pollFirebase() {
+  // ✅ FIX 2: Build URLs fresh each poll using cleaned firebaseRoot
+  const currentUrl = firebaseRoot + "/weather/current.json";
+  const historyUrl = firebaseRoot + "/weather/history.json?orderBy=%22timestamp%22&limitToLast=40";
+
+  console.log("Fetching:", currentUrl);
+
+  try {
+    const res = await fetch(currentUrl);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if (data && typeof data === "object") {
+      applyLatest(data);
+      setStatus("online", "LIVE · Firebase Connected");
+    }
+  } catch(e) {
+    console.error("Current fetch error:", e.message);
+    setStatus("offline", "Error: " + e.message);
+  }
+
+  try {
+    const hres = await fetch(historyUrl);
+    if (hres.ok) {
+      const obj = await hres.json();
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        const rows = Object.values(obj).sort((a,b)=>(a.timestamp||0)-(b.timestamp||0));
+        applyHistory(rows);
+      }
+    }
+  } catch(e) {
+    console.error("History fetch error:", e.message);
+  }
+}
+
+// ════════════════════════════════════════════════
+//  CONNECT — URL CLEANING
+// ════════════════════════════════════════════════
+function connectFirebase() {
+  let url = document.getElementById("fb-url").value.trim();
+
+  // ✅ FIX 3: Strip any accidental path / .json from URL input
+  url = url.replace(/\/+$/, "");                    // trailing slash
+  url = url.replace(/\/weather.*$/, "");            // any /weather/... path
+  url = url.replace(/\.json.*$/, "");               // any .json suffix
+
+  if (!url.startsWith("https://")) {
+    alert("URL https:// se shuru hona chahiye!");
+    return;
+  }
+
+  firebaseRoot = url;
+  console.log("Firebase root set to:", firebaseRoot);
+
+  setStatus("", "Connecting…");
+  if (pollTimer) clearInterval(pollTimer);
+
+  pollFirebase();
+  pollTimer = setInterval(pollFirebase, 8000);
+}
+
+// ✅ Init charts first, THEN auto-connect
+window.addEventListener("load", () => {
+  initCharts();
+  const url = document.getElementById("fb-url").value.trim();
+  if (url) connectFirebase();
+});
+</script>
+</body>
+</html>
